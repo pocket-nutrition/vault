@@ -164,6 +164,10 @@ AUTH_HASH_BYTES = 32
 DEFAULT_KDF_OPSLIMIT = 3
 DEFAULT_KDF_MEMLIMIT = 64 * 1024 * 1024
 
+# Names no one can register: `demo` is the demo account of the web viewer (me.pocketnutrition.org), which opens
+# a fictional vault shipped with the page and never this server. A real account by that name would be shadowed.
+RESERVED_USERNAMES = frozenset({"demo"})
+
 Username = Annotated[
     str,
     BeforeValidator(lambda v: v.strip().lower() if isinstance(v, str) else v),

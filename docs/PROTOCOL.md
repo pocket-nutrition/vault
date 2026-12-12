@@ -26,7 +26,9 @@ scope key (random 256-bit, one per shared scope + generation)
 
 Accounts are **per server** (as in Bitwarden): the app lets the user pick the server URL first
 (`https://vault.pocketnutrition.org` by default, or a self-hosted one), then register or log in there.
-Identifier is a **username** (3 to 64 chars, lowercase `a-z 0-9 _ . -`). No email is stored.
+Identifier is a **username** (3 to 64 chars, lowercase `a-z 0-9 _ . -`), unique per server. No email is stored.
+`demo` is reserved (registration answers `409 username_taken`): the web viewer opens its own fictional vault
+for it and never contacts the server.
 
 **Key derivation** (libsodium, identical on every client):
 

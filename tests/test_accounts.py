@@ -67,6 +67,14 @@ def test_usernames_are_case_insensitive_and_unique(client: TestClient):
     assert login(client, "ALICE").status_code == 200
 
 
+@pytest.mark.parametrize("username", ["demo", "Demo", " DEMO "])
+def test_the_web_viewer_demo_name_cannot_be_registered(client: TestClient, username):
+    resp = register(client, username)
+    assert resp.status_code == 409
+    assert resp.json()["detail"] == {"error": "username_taken"}
+    assert register(client, "demo2").status_code == 201
+
+
 @pytest.mark.parametrize("username", ["ab", "has space", "-leading", "x" * 65, "a@b.c"])
 def test_rejects_bad_usernames(client: TestClient, username):
     assert register(client, username).status_code == 422

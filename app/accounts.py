@@ -29,6 +29,7 @@ from app.schemas import (
     Kdf,
     KeyringOut,
     LoginIn,
+    RESERVED_USERNAMES,
     PreloginIn,
     RegisterIn,
     ResetPassphraseIn,
@@ -173,6 +174,9 @@ def register(body: RegisterIn, request: Request, db: DbSession = Depends(get_db)
     _limit(request, "register", settings.register_per_hour_per_ip, 3600)
     if len(body.keyring.encode()) > settings.max_keyring_bytes:
         raise HTTPException(413, "Keyring too large")
+    # Answered like a taken name: the apps already word it, and it is true from the person's point of view.
+    if body.username in RESERVED_USERNAMES:
+        raise HTTPException(409, {"error": "username_taken"})
 
     account = Account(
         id=str(uuid.uuid4()),
