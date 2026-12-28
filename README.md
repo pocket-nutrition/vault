@@ -205,14 +205,10 @@ All under <https://github.com/pocket-nutrition>:
 The suite runs on in-memory SQLite and needs no other service. Run it from the repository root, in a shell without
 exported `VAULT_*` variables: they override the defaults the tests build on.
 
-## Using with Claude Code
+## Using a coding agent
 
-This project includes a [CLAUDE.md](CLAUDE.md) that gives Claude Code the architecture, the commands and the rules of the
+This project includes an [AGENTS.md](AGENTS.md) that gives coding agents the architecture, the commands and the rules of the
 codebase (including the one that the server never decrypts, parses or logs record contents).
-
-```bash
-claude    # Start Claude Code — reads CLAUDE.md automatically
-```
 
 ## Contributing
 

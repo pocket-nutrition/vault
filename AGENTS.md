@@ -1,4 +1,4 @@
-# CLAUDE.md
+# AGENTS.md
 
 E2EE sync store (FastAPI + SQLAlchemy). Protocol and threat model: `docs/PROTOCOL.md`.
 

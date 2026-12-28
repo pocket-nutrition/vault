@@ -138,9 +138,9 @@ Security tab, as described in [SECURITY.md](SECURITY.md).
   number or edit a changelog; release notes are generated from the merged pull requests.
 - A release publishes the container image `ghcr.io/pocket-nutrition/vault`.
 
-## Using Claude Code
+## Using a coding agent
 
-The repository includes a [CLAUDE.md](CLAUDE.md) with the architecture, the commands and the rules above, so
-`claude` started in the repository root has the context it needs. The same expectations apply to changes it
+The repository includes an [AGENTS.md](AGENTS.md) with the architecture, the commands and the rules above, so
+an agent started in the repository root has the context it needs. The same expectations apply to changes it
 writes: tests for behavior, a migration for the schema, and an updated protocol document and test vectors for
 the protocol.
