@@ -2,6 +2,7 @@ import threading
 from datetime import timedelta
 
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from app import accounts, ratelimit
@@ -105,7 +106,20 @@ def test_rate_limiter_memory_is_bounded(monkeypatch):
     limiter = RateLimiter()
     for i in range(500):
         limiter.check("login", f"10.0.{i // 250}.{i % 250}", 100, 600)
-    assert len(limiter._hits) <= 50
+    assert len(limiter._hits["login"]) <= 50
+
+
+def test_a_flood_of_logins_does_not_erase_the_daily_registration_counters(monkeypatch):
+    monkeypatch.setattr(ratelimit, "_MAX_TRACKED_KEYS", 50)
+    now = [1_000_000.0]
+    monkeypatch.setattr(ratelimit.time, "monotonic", lambda: now[0])
+    limiter = RateLimiter()
+    limiter.check("register", "10.9.9.9", 1, 86_400)
+    now[0] += 3_600  # far past the 10-minute login window, well within the day
+    for i in range(500):
+        limiter.check("login", f"10.0.{i // 250}.{i % 250}", 100, 600)
+    with pytest.raises(HTTPException):
+        limiter.check("register", "10.9.9.9", 1, 86_400)
 
 
 # --- Request size ------------------------------------------------------------

@@ -154,7 +154,7 @@ Send the API key as `Authorization: Bearer <key>`.
 |---|---|---|
 | `GET /healthz` | public | Liveness check, `{"status":"ok"}` |
 | `GET /.well-known/apple-app-site-association` | public | iOS app association; `404` unless `VAULT_APPLE_APP_IDS` is set |
-| `GET /v1/server-info` | public | Name, registration mode, quota, KDF defaults |
+| `GET /v1/server-info` | public | Name, registration mode, quota, KDF defaults, source code URL (`VAULT_SOURCE_URL`) |
 | `POST /v1/accounts/prelogin` | public | KDF settings for a username |
 | `POST /v1/accounts` | public (if open) | Register: username, KDF, auth hash, keyring; returns a device key |
 | `POST /v1/login` | public | Log in on a device (plus a TOTP or recovery code if 2FA is on); returns a device key and the keyring |
@@ -172,8 +172,14 @@ Send the API key as `Authorization: Bearer <key>`.
 | `POST /v1/drops` | owner | Mint a short-lived write-only drop token |
 | `DELETE /v1/drops/{id}` | owner | Cancel a drop token before it expires |
 | `PUT /v1/drop` | drop token | Deposit one sealed payload (cannot read anything) |
+| `POST /v1/contributor-tokens` | owner | Mint a short-lived token for one named server, which proves a contributor code and role, nothing else |
+| `GET /v1/contributor` | contributor token | The code, the role, whether the account is new and the server the token is for |
+| `DELETE /v1/contributor` | contributor token | End that token |
 | `GET /v1/grants/me` | reader | Fetch the wrapped scope key |
 | `POST/GET/DELETE /v1/keys` | owner | One API key per device |
+
+Contributor roles (`contributor`, `moderator`, `blocked`) are set on the server only, with
+`python -m app.contributor_admin` (see "Contributor tokens" in [docs/PROTOCOL.md](docs/PROTOCOL.md)).
 
 The protocol behind these endpoints (key hierarchy, record encryption, grants, drops, sync) is specified in
 [docs/PROTOCOL.md](docs/PROTOCOL.md), and the known answers every client must reproduce are in

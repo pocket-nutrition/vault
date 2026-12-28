@@ -12,6 +12,9 @@ class Settings(BaseSettings):
     max_page_size: int = 500
 
     server_name: str = "Pocket Nutrition Vault"
+    # Where users of this server can get its source code (AGPL-3.0-or-later, section 13). Whoever runs a
+    # modified copy must point this at their own modified source.
+    source_url: str = "https://github.com/pocket-nutrition/vault"
     # "open": anyone can register (rate-limited, quota-bound). "closed": admin endpoint only.
     registration: str = "open"
     # Total stored ciphertext per account, in bytes (base64 characters, as stored).
@@ -23,7 +26,8 @@ class Settings(BaseSettings):
 
     login_max_failures: int = 5
     login_lock_s: int = 900
-    register_per_hour_per_ip: int = 10
+    # Accounts one connection can create in 24 hours. Refused attempts do not count.
+    register_per_day_per_ip: int = 3
     login_per_10min_per_ip: int = 30
     # Two-factor setup/enable/disable. Low: each is a deliberate settings action, never a loop.
     two_factor_per_10min_per_ip: int = 10
@@ -45,6 +49,15 @@ class Settings(BaseSettings):
     max_devices: int = 20
     max_grants: int = 20
     max_pending_drops: int = 100
+
+    # Contributor tokens (app/contributors.py): what a service such as the Nutrition API gets instead of a
+    # key. Off while the secret is empty. The secret keys the code stored with each report: changing it
+    # gives every account a new code, so reports already sent can no longer be traced to an account.
+    contributor_secret: str = ""
+    contributor_token_ttl_s: int = 3600
+    max_contributor_tokens: int = 20
+    # An account counts as new for this long; services give new accounts lower limits.
+    new_account_days: int = 7
 
     # Comma-separated "TEAMID.bundle.id" values of the apps allowed to use this server's credentials
     # (served in /.well-known/apple-app-site-association so iOS and password managers can match the

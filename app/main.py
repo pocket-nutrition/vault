@@ -8,6 +8,7 @@ from app.config import Settings
 from app.db import make_engine, run_migrations
 from app.accounts import router as accounts_router
 from app.accounts import configure_argon
+from app.contributors import router as contributors_router
 from app.ratelimit import RateLimiter, UnknownLoginGuard
 from app.routes import admin_router, router
 
@@ -38,6 +39,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.session_factory = sessionmaker(engine, expire_on_commit=False)
     app.include_router(admin_router)
     app.include_router(accounts_router)
+    app.include_router(contributors_router)
     app.include_router(router)
 
     @app.get("/healthz", include_in_schema=False)

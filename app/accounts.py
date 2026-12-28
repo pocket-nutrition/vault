@@ -18,8 +18,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as DbSession
 
 from app import totp
-from app.models import Account, ApiKey, Drop, Grant, Record, utcnow
-from app.ratelimit import client_ip
+from app.models import Account, ApiKey, ContributorToken, Drop, Grant, Record, utcnow
+from app.ratelimit import client_ip, network_of
 from app.schemas import (
     DEFAULT_KDF_MEMLIMIT,
     DEFAULT_KDF_OPSLIMIT,
@@ -50,6 +50,8 @@ router = APIRouter(prefix="/v1")
 # it at rest. OWASP minimum parameters keep it cheap enough for a small instance.
 _hasher = PasswordHasher(time_cost=2, memory_cost=19456, parallelism=1)
 log = logging.getLogger(__name__)
+
+_DAY_S = 24 * 3600
 
 
 class _ArgonSlots:
@@ -126,9 +128,12 @@ def _fake_kdf(request: Request, username: str) -> Kdf:
     return Kdf(salt=base64.b64encode(salt).decode(), opslimit=DEFAULT_KDF_OPSLIMIT, memlimit=DEFAULT_KDF_MEMLIMIT)
 
 
+def _network(request: Request) -> str:
+    return network_of(client_ip(request, request.app.state.settings.trusted_proxy_hops))
+
+
 def _limit(request: Request, bucket: str, limit: int, window_s: int) -> None:
-    ip = client_ip(request, request.app.state.settings.trusted_proxy_hops)
-    request.app.state.rate_limiter.check(bucket, ip, limit, window_s)
+    request.app.state.rate_limiter.check(bucket, _network(request), limit, window_s)
 
 
 def _new_device_key(db: DbSession, request: Request, account_id: str, label: str) -> tuple[str, str]:
@@ -154,6 +159,7 @@ def server_info(request: Request) -> ServerInfo:
         registration=settings.registration,
         quota_bytes=settings.quota_bytes,
         kdf_defaults={"alg": "argon2id", "opslimit": DEFAULT_KDF_OPSLIMIT, "memlimit": DEFAULT_KDF_MEMLIMIT},
+        source_url=settings.source_url,
     )
 
 
@@ -171,13 +177,24 @@ def register(body: RegisterIn, request: Request, db: DbSession = Depends(get_db)
     settings = request.app.state.settings
     if settings.registration != "open":
         raise HTTPException(403, {"error": "registration_closed"})
-    _limit(request, "register", settings.register_per_hour_per_ip, 3600)
+    _limit(request, "register_attempt", settings.login_per_10min_per_ip, 600)
     if len(body.keyring.encode()) > settings.max_keyring_bytes:
         raise HTTPException(413, "Keyring too large")
     # Answered like a taken name: the apps already word it, and it is true from the person's point of view.
     if body.username in RESERVED_USERNAMES:
         raise HTTPException(409, {"error": "username_taken"})
 
+    # Taken before the account exists, so parallel requests cannot slip past the limit, and given back when
+    # no account is created: someone whose first names are taken keeps their accounts of the day.
+    _limit(request, "register", settings.register_per_day_per_ip, _DAY_S)
+    try:
+        return _create_account(body, request, db)
+    except Exception:
+        request.app.state.rate_limiter.give_back("register", _network(request))
+        raise
+
+
+def _create_account(body: RegisterIn, request: Request, db: DbSession) -> Session:
     account = Account(
         id=str(uuid.uuid4()),
         username=body.username,
@@ -324,7 +341,7 @@ def delete_account(
     account = db.get(Account, principal.account_id, with_for_update=True)
     if account.auth_digest is not None and (body.auth_hash is None or not _verify(account.auth_digest, body.auth_hash)):
         raise HTTPException(401, {"error": "invalid_credentials"})
-    for model in (Record, ApiKey, Drop, Grant):
+    for model in (Record, ApiKey, Drop, Grant, ContributorToken):
         db.execute(delete(model).where(model.account_id == account.id))
     db.delete(account)
     db.commit()
@@ -381,6 +398,8 @@ def _replace_passphrase(db: DbSession, account: Account, principal: Principal, n
     now = utcnow()
     for key in others:
         key.revoked_at = now
+    # They were minted with keys that may be among the revoked ones.
+    db.execute(delete(ContributorToken).where(ContributorToken.account_id == account.id))
     return len(others)
 
 

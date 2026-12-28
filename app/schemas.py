@@ -152,6 +152,32 @@ class DropWriteOut(BaseModel):
     remaining_writes: int
 
 
+# The server a contributor token is for: its host name, with the port when it is not the scheme's own. IPv6
+# addresses keep their brackets, as in a URL.
+Audience = Annotated[
+    str, StringConstraints(to_lower=True, max_length=255, pattern=r"^([a-zA-Z0-9._-]+|\[[0-9a-fA-F:.]+\])(:[0-9]{1,5})?$")
+]
+
+
+class ContributorTokenIn(BaseModel):
+    audience: Audience | None = None
+
+
+class ContributorTokenCreated(BaseModel):
+    token: str
+    expires_at: datetime
+
+
+class ContributorOut(BaseModel):
+    """All a contributor token proves. Never the username or the account id."""
+
+    code: str
+    role: str
+    is_new: bool
+    # Null for a token asked for without naming a server: a service that checks refuses it.
+    audience: str | None
+
+
 # --- accounts ----------------------------------------------------------------
 
 MIN_KDF_OPSLIMIT = 3
@@ -203,6 +229,7 @@ class ServerInfo(BaseModel):
     registration: str
     quota_bytes: int
     kdf_defaults: dict[str, int | str]
+    source_url: str
 
 
 class PreloginIn(BaseModel):

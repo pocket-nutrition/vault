@@ -47,15 +47,17 @@ app/
   main.py        # create_app() / build(): settings, migrations at startup, middleware, /healthz, apple-app-site-association
   config.py      # Settings: every VAULT_* variable and its default
   db.py          # engine, run_migrations() (Alembic at startup; advisory lock on PostgreSQL)
-  models.py      # SQLAlchemy models: Account, ApiKey, Grant, Drop, Record
+  models.py      # SQLAlchemy models: Account, ApiKey, ContributorToken, Grant, Drop, Record
   schemas.py     # Pydantic request/response models and input limits
   security.py    # API key auth (SHA-256 of pnv_ keys), Principal roles: owner / reader / dropper
   accounts.py    # server-info, prelogin, register, login, logout, delete, passphrase change/reset, two-factor
   routes.py      # admin, me, keyring, records, sync, drops, grants, keys
+  contributors.py       # contributor tokens and codes, for servers that receive reports (off without VAULT_CONTRIBUTOR_SECRET)
+  contributor_admin.py  # command line for the operator: find an account by code, set its role
   totp.py        # TOTP (RFC 6238) and recovery codes
   ratelimit.py   # in-memory rate limiter, unknown-login guard, client_ip() (X-Forwarded-For)
   bodylimit.py   # request body size cap (ASGI middleware)
-  migrations/    # Alembic env + versions/0001..0004, hand-written and forward-only
+  migrations/    # Alembic env + versions/0001..0006, hand-written and forward-only
 docs/            # PROTOCOL.md (the contract clients implement), test-vectors.json (known crypto answers)
 scripts/         # gen_vectors.py
 tests/           # pytest suite; fixtures `client` and `owner` in conftest.py

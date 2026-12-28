@@ -4,6 +4,9 @@ from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Index, Integer
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
+CONTRIBUTOR_ROLES = ("contributor", "moderator", "blocked")
+
+
 def utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
@@ -40,7 +43,25 @@ class Account(Base):
     # JSON list of SHA-256 hex digests of the unused recovery codes.
     totp_recovery_hashes: Mapped[str | None] = mapped_column(Text, nullable=True)
 
+    # What this account may do with the project's reports: one of CONTRIBUTOR_ROLES. Set by the server
+    # operator (app/contributor_admin.py), never by the user. Unrelated to ApiKey.role, which describes a key.
+    contributor_role: Mapped[str] = mapped_column(String(16), default="contributor", server_default="contributor")
+
     __table_args__ = (Index("ux_accounts_username", "username", unique=True),)
+
+
+class ContributorToken(Base):
+    """Short-lived proof of a contributor code and role (app/contributors.py). Not an ApiKey on purpose:
+    no route that takes a key can accept it."""
+
+    __tablename__ = "contributor_tokens"
+
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    account_id: Mapped[str] = mapped_column(ForeignKey("accounts.id"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # The one server this token is for, so that whoever receives it cannot use it on another.
+    audience: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
 
 class Grant(Base):

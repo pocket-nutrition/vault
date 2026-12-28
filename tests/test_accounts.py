@@ -43,6 +43,12 @@ def test_server_info_is_public_and_advertises_registration(client: TestClient):
     assert info["kdf_defaults"]["alg"] == "argon2id"
 
 
+def test_server_info_points_to_the_source_code():
+    assert make_client().get("/v1/server-info").json()["source_url"] == "https://github.com/pocket-nutrition/vault"
+    modified = make_client(source_url="https://example.org/my-vault-fork")
+    assert modified.get("/v1/server-info").json()["source_url"] == "https://example.org/my-vault-fork"
+
+
 def test_register_returns_a_working_device_key_and_the_keyring(client: TestClient):
     resp = register(client)
     assert resp.status_code == 201
@@ -158,15 +164,57 @@ def test_successful_login_resets_the_failure_counter():
 
 
 def test_registration_is_rate_limited_per_ip():
-    client = make_client(register_per_hour_per_ip=2)
+    client = make_client(register_per_day_per_ip=2)
     assert register(client, "user-one").status_code == 201
     assert register(client, "user-two").status_code == 201
     limited = register(client, "user-three")
     assert limited.status_code == 429 and "retry-after" in limited.headers
 
 
+def test_a_fourth_account_the_same_day_from_one_connection_is_refused():
+    client = make_client()
+    assert [register(client, f"user-{i}").status_code for i in range(4)] == [201, 201, 201, 429]
+    # A day, not an hour: the wait announced is close to 24 hours.
+    assert int(register(client, "user-9").headers["retry-after"]) > 23 * 3600
+
+
+def test_a_refused_registration_does_not_use_up_the_daily_accounts():
+    client = make_client(register_per_day_per_ip=2)
+    assert register(client, "alice").status_code == 201
+    for _ in range(5):
+        assert register(client, "alice").status_code == 409
+    assert register(client, "bob").status_code == 201
+    assert register(client, "carol").status_code == 429
+
+
+def test_registration_attempts_are_limited_too_so_names_cannot_be_probed():
+    client = make_client(login_per_10min_per_ip=3)
+    register(client, "alice")
+    assert [register(client, "alice").status_code for _ in range(3)] == [409, 409, 429]
+
+
+def _register_from(client: TestClient, username: str, ip: str):
+    body = {"username": username, "kdf": kdf(), "auth_hash": AUTH_HASH, "keyring": "{}", "device_label": "d"}
+    return client.post("/v1/accounts", json=body, headers={"X-Forwarded-For": f"{ip}, 9.9.9.9"})
+
+
+def test_ipv6_addresses_share_the_limit_of_their_64_block():
+    client = make_client(register_per_day_per_ip=1)
+    assert _register_from(client, "aaa", "2001:db8:1:2::1").status_code == 201
+    assert _register_from(client, "bbb", "2001:db8:1:2:ffff:1:2:3").status_code == 429
+    assert _register_from(client, "ccc", "2001:db8:1:3::1").status_code == 201
+
+
+def test_no_address_reaches_the_database():
+    client = make_client()
+    _register_from(client, "alice", "203.0.113.77")
+    with client.app.state.session_factory() as db:
+        dump = "\n".join(db.connection().connection.driver_connection.iterdump())
+    assert "alice" in dump and "203.0.113" not in dump
+
+
 def test_rate_limit_keys_on_the_forwarded_client_not_the_proxy():
-    client = make_client(register_per_hour_per_ip=1, trusted_proxy_hops=1)
+    client = make_client(register_per_day_per_ip=1, trusted_proxy_hops=1)
     body = lambda name: {  # noqa: E731
         "username": name, "kdf": kdf(), "auth_hash": AUTH_HASH, "keyring": "{}", "device_label": "d",
     }
@@ -177,7 +225,7 @@ def test_rate_limit_keys_on_the_forwarded_client_not_the_proxy():
 
 
 def test_spoofed_forwarded_prefix_does_not_dodge_the_limit():
-    client = make_client(register_per_hour_per_ip=1, trusted_proxy_hops=1)
+    client = make_client(register_per_day_per_ip=1, trusted_proxy_hops=1)
     body = lambda name: {  # noqa: E731
         "username": name, "kdf": kdf(), "auth_hash": AUTH_HASH, "keyring": "{}", "device_label": "d",
     }

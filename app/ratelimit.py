@@ -1,4 +1,5 @@
 import hashlib
+import ipaddress
 import time
 from collections import defaultdict, deque
 
@@ -9,22 +10,33 @@ _EVICT_FRACTION = 10
 
 
 class RateLimiter:
-    """In-memory sliding window. Per replica: fine at replicas=1, move to Redis before scaling out."""
+    """In-memory sliding window. Per replica: fine at replicas=1, move to Redis before scaling out.
+
+    One table per bucket, each with its own cap: eviction in a bucket with a short window (logins, 10
+    minutes) can never drop the counters of one with a long window (registrations, a day).
+    """
 
     def __init__(self) -> None:
-        self._hits: dict[tuple[str, str], deque[float]] = defaultdict(deque)
+        self._hits: dict[str, dict[str, deque[float]]] = defaultdict(lambda: defaultdict(deque))
 
     def check(self, bucket: str, key: str, limit: int, window_s: int) -> None:
         now = time.monotonic()
-        hits = self._hits[(bucket, key)]
+        table = self._hits[bucket]
+        hits = table[key]
         while hits and hits[0] <= now - window_s:
             hits.popleft()
         if len(hits) >= limit:
             retry_after = max(1, int(hits[0] + window_s - now))
             raise HTTPException(429, {"error": "rate_limited"}, {"Retry-After": str(retry_after)})
         hits.append(now)
-        if len(self._hits) > _MAX_TRACKED_KEYS:
-            _evict(self._hits, now - window_s, lambda hits: hits[-1] if hits else 0.0)
+        if len(table) > _MAX_TRACKED_KEYS:
+            _evict(table, now - window_s, lambda hits: hits[-1] if hits else 0.0)
+
+    def give_back(self, bucket: str, key: str) -> None:
+        """Forget the last hit: what it was counted for did not happen."""
+        hits = self._hits[bucket].get(key)
+        if hits:
+            hits.pop()
 
 
 def _evict(table: dict, stale_before: float, last_seen) -> None:
@@ -66,6 +78,20 @@ class UnknownLoginGuard:
             entry[1] = now + lock_s
         if len(self._state) > _MAX_TRACKED_KEYS:
             _evict(self._state, now - 3600, lambda e: e[2])
+
+
+def network_of(ip: str) -> str:
+    """The key to count an address under: itself, or its /64 block in IPv6, where one connection usually
+    owns the whole block and could otherwise change address at will."""
+    try:
+        address = ipaddress.ip_address(ip)
+    except ValueError:
+        return ip
+    if address.version == 4:
+        return str(address)
+    if address.ipv4_mapped is not None:
+        return str(address.ipv4_mapped)
+    return str(ipaddress.ip_network((address.packed[:8] + bytes(8), 64)))
 
 
 def client_ip(request: Request, trusted_hops: int) -> str:

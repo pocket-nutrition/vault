@@ -12,7 +12,7 @@ from app.models import ApiKey, Drop, Grant
 
 KEY_PREFIX = "pnv_"
 
-_bearer = HTTPBearer(auto_error=False)
+bearer = HTTPBearer(auto_error=False)
 
 
 def generate_api_key() -> tuple[str, str]:
@@ -35,7 +35,7 @@ class Principal:
     key_id: str = ""
 
 
-def _is_past(moment: datetime) -> bool:
+def is_past(moment: datetime) -> bool:
     if moment.tzinfo is None:  # SQLite hands back naive datetimes
         moment = moment.replace(tzinfo=timezone.utc)
     return moment <= datetime.now(timezone.utc)
@@ -47,7 +47,7 @@ def get_db(request: Request):
 
 
 def get_principal(
-    creds: HTTPAuthorizationCredentials | None = Depends(_bearer),
+    creds: HTTPAuthorizationCredentials | None = Depends(bearer),
     db: Session = Depends(get_db),
 ) -> Principal:
     unauthorized = HTTPException(401, "Invalid or missing API key", {"WWW-Authenticate": "Bearer"})
@@ -60,7 +60,7 @@ def get_principal(
     if grant is not None and grant.revoked_at is not None:
         raise unauthorized
     drop = db.get(Drop, key.drop_id) if key.drop_id else None
-    if drop is not None and _is_past(drop.expires_at):
+    if drop is not None and is_past(drop.expires_at):
         raise unauthorized
     return Principal(key.account_id, key.role, grant, drop, key.id)
 

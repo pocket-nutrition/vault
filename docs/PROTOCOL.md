@@ -72,6 +72,8 @@ username can keep new logins to that account locked. Changing server means loggi
 itself, so moving it is an export and re-import done on the device, the only place it can be decrypted.
 
 **Erasure:** `DELETE /v1/account` with `{auth_hash}` removes the account and everything stored for it.
+Reports already sent to another service (see "Contributor tokens") are not in this server: they stay there
+until that service deletes them, and their code no longer leads to any account.
 
 ## Changing the passphrase
 
@@ -90,7 +92,8 @@ whole new keyring. The user key itself does not change, so no record is re-encry
 - On success the auth digest, KDF and keyring are replaced in one transaction, the keyring version is
   bumped, and **every other owner API key of the account is revoked**: those devices hold the old KDF
   and must log in again with the new passphrase. The calling device stays linked. Reader grants and
-  drop tokens are left alone (they do not depend on the passphrase). Reply:
+  drop tokens are left alone (they do not depend on the passphrase). Contributor tokens
+  are deleted. Reply:
   `{"version": <new keyring version>, "revoked_devices": <n>}`.
 
 ## Resetting a forgotten passphrase from a linked device
@@ -265,6 +268,50 @@ Sealed boxes have no AAD and anyone with the public key can forge one. The paylo
 embed its own `record_id`, which the phone checks, and the server and drop holder are trusted for
 the integrity of drops until the phone re-saves them. Confidentiality does not depend on them.
 
+## Contributor tokens: reporting from an account without revealing it
+
+The project's Nutrition API accepts reports about food data only from people with a vault account, and the
+Food Dataset site shows them to moderators only. Neither may hold an owner key, which can delete the whole
+journal, or learn who the person is. A contributor token is what they get instead.
+
+1. A linked device calls `POST /v1/contributor-tokens` with its owner key and `{"audience": "<host>"}`, the server
+   it is about to give the token to, and gets `{token, expires_at}`. The audience is the host name in the address
+   the device really uses, plus the port when it is not the scheme's own (`api.pocketnutrition.org`,
+   `localhost:8080`). The device takes it from its own settings, never from what a server says about itself.
+   The token starts with `pnc_`, lives one hour (`contributor_token_ttl_s`) and is stored hashed. An account
+   keeps at most 20 live tokens; the oldest goes first.
+2. The device gives the token to the service, with the vault URL.
+3. The service calls `GET /v1/contributor` with the token and gets the only things it proves:
+   - `code`: 32 hexadecimal characters, `HMAC-SHA256(contributor_secret, "pnv1|contributor|" + account_id)`
+     truncated to 128 bits. Always the same for one account, unrelated between accounts, and useless to
+     anyone without the server's secret. It is **not** the fingerprint phrase below, which compares devices.
+   - `role`: `contributor` (default), `moderator` or `blocked`.
+   - `is_new`: whether the account is less than 7 days old. The creation date itself is not given.
+   - `audience`: the server the token was made for, or `null` when the device named none.
+4. `DELETE /v1/contributor` with the token ends it early (signing out).
+
+The token is not an API key: it is kept in its own table and every other route answers `401` to it. The
+service must accept only tokens of vaults it trusts, since a vault decides its own codes and roles, and only
+tokens whose `audience` is one of its own names. Otherwise a stranger's server that receives a token could use it
+elsewhere in the person's name. Names are public and need not be secret: the vault records the audience when the
+owner key asks for the token, and nobody can change it afterwards.
+
+**Roles describe people, not keys** (`owner`, `reader` and `dropper` describe keys). Only the server operator
+sets them, on the server itself; no route does:
+
+```bash
+python -m app.contributor_admin find <code>                         # the account behind a report's code
+python -m app.contributor_admin set-role <username or code> blocked # or moderator, or contributor
+```
+
+The change applies to tokens already given out. A blocked account can no longer report or vote; its journal
+is untouched.
+
+**What this reveals.** The server can link a code to an account, and learns when a device asks for a token
+and for which server, not what is reported. The service that receives reports learns that two of them come from the same account.
+While `contributor_secret` is unset both routes answer `503 contributor_tokens_disabled`. Changing it gives
+every account a new code.
+
 ## Sync
 
 - Every write gets a per-account increasing `seq`. `GET /v1/sync?since=<cursor>` returns records
@@ -284,7 +331,29 @@ Record count, sizes, `type`, `scope_id`, `key_id`, revisions, timestamps, and wh
 what. Keep `type` and `scope_id` coarse ("meal", "weight"), and never put user data in them.
 Ciphertext length leaks plaintext length; clients may pad if that matters.
 
+## Rate limits
+
+The server limits the routes that check a passphrase or create an account, per client IP, over a
+sliding window (`429` + `Retry-After` when exceeded). The values are settings (`VAULT_*`):
+
+| Routes | Shared limit | Setting |
+| --- | --- | --- |
+| `POST /v1/accounts/prelogin`, `POST /v1/login`, `POST /v1/account/passphrase`, `POST /v1/account/passphrase/reset` | 30 per 10 minutes | `login_per_10min_per_ip` |
+| `POST /v1/accounts`, accounts created | 3 per 24 hours | `register_per_day_per_ip` |
+| `POST /v1/accounts`, attempts, refused ones included | 30 per 10 minutes | `login_per_10min_per_ip` |
+| `POST /v1/account/two-factor/setup`, `/enable`, `/disable` | 10 per 10 minutes | `two_factor_per_10min_per_ip` |
+
+The client IP is read from `X-Forwarded-For`, trusting only `trusted_proxy_hops` proxies. An IPv6 address
+counts as its /64 block, which one connection usually owns whole. The IP is only the key of an in-memory
+counter: it is never written to the database, and is no part of the account, its id or its contributor code.
+The counters live in memory, in each replica: they restart from zero when the server restarts, hold at one
+replica, and must move to a shared store before scaling out. Other routes need a device key, a reader key or a drop token, and are bounded by the quota and the
+per-account caps above, not by a rate.
+
+What is still expected from the reverse proxy: a general per-IP request rate and burst limit across all routes,
+which the server does not enforce.
+
 ## Out of scope for v1
 
-Rate limiting (do it at the reverse proxy), SRP or OPAQUE login (API keys are 256-bit random, so there is
-no password to brute-force on the server), and multi-user sharing between accounts.
+SRP or OPAQUE login (API keys are 256-bit random, so there is no password to brute-force on the server),
+and multi-user sharing between accounts.
